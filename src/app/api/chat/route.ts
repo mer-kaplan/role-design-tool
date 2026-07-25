@@ -5,7 +5,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/server';
 import { getActiveTemplate } from '@/lib/prompts';
 import { chatModel } from '@/lib/ai';
 import { classifyTurn } from '@/lib/classifier';
-import { buildStateNote, type InterviewState } from '@/lib/interview';
+import { buildStateNote, pushHistory, type InterviewState } from '@/lib/interview';
 
 export const maxDuration = 60;
 
@@ -113,11 +113,15 @@ export async function POST(request: Request) {
 
           // Advance the state machine on the cheap model, after the response
           // has already reached the HM — so this costs them no latency.
-          const nextState = await classifyTurn({
+          const classified = await classifyTurn({
             state,
             hmMessage: message,
             interviewerMessage: text,
           });
+
+          // Record the pre-turn state so the Back button can roll the state
+          // machine back in step with the transcript.
+          const nextState = pushHistory(state, classified);
 
           await admin
             .from('interview_sessions')

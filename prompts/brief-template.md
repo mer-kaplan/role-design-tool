@@ -1,5 +1,5 @@
 **Role:** [title] · **Team:** [team] · **Reports to:** [manager] · **Level:** [level]
-**Type:** [backfill / net-new] · **Location:** [loc/remote] · **Target start:** [date] · **Comp band:** [band or OPEN]
+**Type:** [backfill / net-new] · **Location:** [loc/remote] · **Target start:** [date]
 
 > ## ★ THE GOAL (north star)
 > **Success in this role means someone who ______.**

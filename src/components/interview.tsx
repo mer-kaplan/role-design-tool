@@ -45,6 +45,7 @@ export function Interview({
   const [state, setState] = useState<SessionState>(initialState);
   const [input, setInput] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -77,7 +78,7 @@ export function Interview({
     [sessionId],
   );
 
-  const { messages, sendMessage, status } = useChat<UIMessage>({
+  const { messages, sendMessage, setMessages, status } = useChat<UIMessage>({
     transport,
     messages: initialMessages,
     onFinish: () => {
@@ -87,6 +88,7 @@ export function Interview({
   });
 
   const busy = status === 'submitted' || status === 'streaming';
+  const canGoBack = messages.some((m) => m.role === 'user');
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -99,6 +101,34 @@ export function Interview({
     setError(null);
     setInput('');
     void sendMessage({ text });
+  }
+
+  /**
+   * Step back one turn to rewrite the previous answer.
+   *
+   * The server owns the rollback — it deletes the turn and restores the state
+   * machine's pre-turn snapshot together. We only mirror the result locally and
+   * put the old text back in the composer.
+   */
+  async function goBack() {
+    if (busy || undoing) return;
+    setUndoing(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/undo`, { method: 'POST' });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? 'Could not go back.');
+
+      const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+      if (lastUserIndex !== -1) setMessages(messages.slice(0, lastUserIndex));
+
+      setInput(body.restoredMessage ?? '');
+      await refreshState();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setUndoing(false);
+    }
   }
 
   async function generateBrief() {
@@ -195,22 +225,35 @@ export function Interview({
               }}
             />
             <div className="flex items-center justify-between gap-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={generateBrief}
-                disabled={generating || busy || messages.length < 3}
-              >
-                {generating ? 'Generating brief…' : 'Finish & generate brief'}
-              </Button>
-              <Button type="submit" disabled={busy || generating || !input.trim()}>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={goBack}
+                  disabled={!canGoBack || busy || generating || undoing}
+                  title="Delete your last answer and write it again"
+                >
+                  {undoing ? 'Going back…' : '← Back'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={generateBrief}
+                  disabled={generating || busy || undoing || messages.length < 3}
+                >
+                  {generating ? 'Generating brief…' : 'Finish & generate brief'}
+                </Button>
+              </div>
+              <Button type="submit" disabled={busy || generating || undoing || !input.trim()}>
                 {busy ? 'Sending…' : 'Send'}
               </Button>
             </div>
           </form>
           <p className="mt-2 text-xs text-muted-foreground">
-            Autosaved. You can close this and pick up where you left off.
+            Autosaved. You can close this and pick up where you left off. Answering out loud with
+            dictation usually gives a better brief than typing.
           </p>
         </div>
       </div>

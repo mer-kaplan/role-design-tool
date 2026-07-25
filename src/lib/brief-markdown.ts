@@ -12,7 +12,7 @@ const bullets = (items: string[]) =>
  */
 export function renderBriefMarkdown(b: RoleBrief): string {
   return `**Role:** ${b.role_title} · **Team:** ${b.team} · **Reports to:** ${b.reports_to} · **Level:** ${b.level}
-**Type:** ${b.role_type} · **Location:** ${b.location} · **Target start:** ${b.target_start} · **Comp band:** ${b.comp_band}
+**Type:** ${b.role_type} · **Location:** ${b.location} · **Target start:** ${b.target_start}
 
 > ## ★ THE GOAL (north star)
 > **${b.goal}**

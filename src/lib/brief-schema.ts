@@ -26,7 +26,10 @@ export const briefSchema = z.object({
   role_type: z.string().describe('"backfill" or "net-new", plus what changed if a backfill. ' + OPEN),
   location: z.string().describe('Location / remote / hybrid and any hard constraints. ' + OPEN),
   target_start: z.string().describe('Target start date and what is driving the timeline. ' + OPEN),
-  comp_band: z.string().describe('Rough comp band or budget. ' + OPEN),
+  // Deliberately no comp/salary/budget field. Compensation is set by HR, the
+  // exec team and the recruiter through benchmarking — it is not the hiring
+  // manager's input, so the interview never asks for it and the brief never
+  // carries a number that would act as a false anchor.
 
   // ★ THE GOAL (north star)
   goal: z

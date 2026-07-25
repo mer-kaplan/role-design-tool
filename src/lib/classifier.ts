@@ -35,10 +35,10 @@ const SECTION_REQUIREMENTS: Record<string, string> = {
   '3b': 'The competencies worked BACKWARDS from those accomplishments, plus an explicit note wherever the derived profile diverges from what the HM initially assumed.',
   '4': 'A force-ranked must-have list capped at about 5, each reject-tested, plus nice-to-haves and any hard dealbreakers.',
   '5': 'Concrete observable descriptions of excellent / good / bad / awful, 2-3 real people who would crush it, a work-sample benchmark, an anti-pattern, and the signal the HM weights most.',
-  '6': 'Target backgrounds and companies, adjacent backgrounds that also work, titles to search and to exclude, and a comp band (or an explicit OPEN).',
+  '6': 'Target backgrounds and companies, adjacent backgrounds that also work, and titles to search and to exclude. Never compensation — that is out of scope for this interview.',
   '7': 'The honest pitch, the growth path, and likely candidate objections with answers.',
   '8': 'Who interviews and what each assesses, who decides, fast-yes criteria, and timeline constraints.',
-  '9': 'Headcount approval status, fairness/diversity considerations, and the one thing the HM wants the recruiter to push back on.',
+  '9': 'Fairness/diversity or internal-candidate considerations, and the one thing the HM wants the recruiter to push back on or bring market data to.',
 };
 
 /**

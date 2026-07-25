@@ -1,0 +1,171 @@
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { DocumentActions } from '@/components/document-actions';
+
+function slugify(value: string) {
+  return (
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'role'
+  );
+}
+
+/**
+ * Minimal Markdown rendering.
+ *
+ * Deliberately not a Markdown library: the only producer of this text is our
+ * own model call with a fixed output contract, and the alternative — a full
+ * parser plus HTML sanitiser — is a dependency and an XSS surface we do not
+ * need yet. Everything is rendered as React text nodes, never as HTML.
+ */
+function renderMarkdown(markdown: string) {
+  const lines = markdown.split('\n');
+  const nodes: React.ReactNode[] = [];
+  let listBuffer: string[] = [];
+
+  const flushList = (key: string) => {
+    if (listBuffer.length === 0) return;
+    nodes.push(
+      <ul key={key} className="my-4 space-y-2">
+        {listBuffer.map((item, i) => (
+          <li key={i} className="text-[15px] leading-relaxed">
+            <span className="mr-2 text-muted-foreground">·</span>
+            {stripInline(item)}
+          </li>
+        ))}
+      </ul>,
+    );
+    listBuffer = [];
+  };
+
+  lines.forEach((raw, index) => {
+    const line = raw.trimEnd();
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      listBuffer.push(line.replace(/^\s*[-*]\s+/, ''));
+      return;
+    }
+
+    flushList(`list-${index}`);
+
+    if (line.startsWith('### ')) {
+      nodes.push(
+        <h3 key={index} className="mt-8 text-base font-medium">
+          {stripInline(line.slice(4))}
+        </h3>,
+      );
+    } else if (line.startsWith('## ')) {
+      nodes.push(
+        <h2 key={index} className="mt-10 text-lg font-medium tracking-tight">
+          {stripInline(line.slice(3))}
+        </h2>,
+      );
+    } else if (line.startsWith('# ')) {
+      nodes.push(
+        <h1 key={index} className="mt-2 text-2xl font-medium tracking-tight">
+          {stripInline(line.slice(2))}
+        </h1>,
+      );
+    } else if (line.trim() === '') {
+      // paragraph break — nothing to emit
+    } else {
+      nodes.push(
+        <p key={index} className="my-3 text-[15px] leading-relaxed">
+          {stripInline(line)}
+        </p>,
+      );
+    }
+  });
+
+  flushList('list-final');
+  return nodes;
+}
+
+/** Strips bold/italic/code markers. Returns plain text, never HTML. */
+function stripInline(text: string) {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/(^|\W)\*(.+?)\*(\W|$)/g, '$1$2$3')
+    .replace(/`(.+?)`/g, '$1');
+}
+
+export default async function JobDescriptionPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id: roleId } = await params;
+  const supabase = await createSupabaseServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
+
+  const { data: role } = await supabase
+    .from('roles_reqs')
+    .select('id, title')
+    .eq('id', roleId)
+    .maybeSingle();
+  if (!role) notFound();
+
+  const { data: jd } = await supabase
+    .from('job_descriptions')
+    .select('id, content_markdown, version, generated_by_model, created_at')
+    .eq('role_req_id', roleId)
+    .order('version', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!jd) {
+    return (
+      <main className="mx-auto min-h-screen w-full max-w-2xl px-6 py-16">
+        <h1 className="text-2xl font-medium tracking-tight">{role.title}</h1>
+        <p className="mt-4 text-sm text-muted-foreground">
+          No job description has been generated for this role yet.
+        </p>
+        <Link
+          href={`/roles/${roleId}/brief`}
+          className="mt-6 inline-block text-sm underline underline-offset-4"
+        >
+          Back to the brief
+        </Link>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto min-h-screen w-full max-w-2xl px-6 py-16">
+      <div className="flex items-start justify-between gap-4">
+        <Link
+          href={`/roles/${roleId}/brief`}
+          className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+        >
+          ← Back to the brief
+        </Link>
+        <DocumentActions
+          markdown={jd.content_markdown}
+          filename={`${slugify(role.title)}-job-description.md`}
+        />
+      </div>
+
+      <div className="mt-8 rounded-lg border bg-accent/30 p-4">
+        <p className="text-sm text-muted-foreground">
+          A draft for candidates, written from your brief. Your benchmark names, the
+          bad/awful descriptions and your calibration notes were withheld from it. Read it
+          before posting — and add a compensation range if your market requires one.
+        </p>
+      </div>
+
+      <article className="mt-10">{renderMarkdown(jd.content_markdown)}</article>
+
+      <p className="mt-16 text-xs text-muted-foreground">
+        Version {jd.version} · generated by {jd.generated_by_model} ·{' '}
+        {new Date(jd.created_at).toLocaleString()}
+      </p>
+    </main>
+  );
+}

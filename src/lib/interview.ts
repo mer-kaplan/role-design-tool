@@ -45,17 +45,30 @@ export const SECTIONS: Section[] = [
 
 export const TOTAL_TARGET_MINUTES = SECTIONS.reduce((sum, s) => sum + s.targetMinutes, 0);
 
-export type InterviewState = {
+export type StateSnapshot = {
   currentSection: SectionId;
-  /** Section ids the model has reported as complete. */
   sectionsCovered: SectionId[];
-  /** Free-text notes the model carries forward, keyed by section id. */
   answersCollected: Record<string, string>;
-  /** The locked north-star goal, once section 2b produces one. */
   northStarGoal: string | null;
   progressPct: number;
   startedAt: string;
 };
+
+export type InterviewState = StateSnapshot & {
+  /**
+   * Undo stack for the Back button, most recent last.
+   *
+   * Each entry is the state as it stood *before* one completed turn. Going back
+   * pops one entry and restores it, which is what makes "edit my previous
+   * answer" safe — the classifier's section advancement and captured answers
+   * roll back with the message, rather than leaving the state machine ahead of
+   * the transcript.
+   */
+  history?: StateSnapshot[];
+};
+
+/** How many turns can be undone. Bounded so the state jsonb stays small. */
+const MAX_HISTORY = 20;
 
 export function initialState(): InterviewState {
   return {
@@ -65,7 +78,28 @@ export function initialState(): InterviewState {
     northStarGoal: null,
     progressPct: 0,
     startedAt: new Date().toISOString(),
+    history: [],
   };
+}
+
+function snapshot(state: InterviewState): StateSnapshot {
+  const { history: _history, ...rest } = state;
+  void _history;
+  return rest;
+}
+
+/** Records `previous` on the undo stack of `next`. */
+export function pushHistory(previous: InterviewState, next: InterviewState): InterviewState {
+  const stack = [...(previous.history ?? []), snapshot(previous)];
+  return { ...next, history: stack.slice(-MAX_HISTORY) };
+}
+
+/** Restores the state from before the last turn, or null if there is none. */
+export function popHistory(state: InterviewState): InterviewState | null {
+  const stack = state.history ?? [];
+  if (stack.length === 0) return null;
+  const restored = stack[stack.length - 1];
+  return { ...restored, history: stack.slice(0, -1) };
 }
 
 export function sectionLabel(id: SectionId): string {

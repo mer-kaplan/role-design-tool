@@ -36,9 +36,14 @@ npm install
 
 ### 2. Create the database
 
-In your Supabase project, open **SQL Editor**, paste the entire contents of
-`supabase/migrations/0001_init.sql`, and run it. This creates every table and switches on
-Row-Level Security.
+In your Supabase project, open **SQL Editor** and run each file in `supabase/migrations/` in
+order, oldest first:
+
+1. `0001_init.sql` — every table, plus Row-Level Security
+2. `0002_job_descriptions.sql` — the candidate-facing job description table
+
+Each one is safe to run once. Re-running produces "already exists" errors, which are harmless but
+mean nothing new was applied.
 
 ### 3. Configure the email login
 
