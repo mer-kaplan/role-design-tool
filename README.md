@@ -1,36 +1,122 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Role Design Tool
 
-## Getting Started
+A hiring manager logs in, starts a role, and has a guided ~25–30 minute conversation with an AI
+interviewer constrained by a fixed question spine. At the end it produces a structured **Role
+Brief** their recruiter reads before the intake meeting.
 
-First, run the development server:
+This repository implements **Milestone 1** of `docs/Role-Design-Tool-Build-Spec.md`: single-user
+email-OTP auth, create a role, run the interview with streaming, generate and view the brief.
+
+## The two files that matter
+
+The product logic lives in plain text, not buried in code:
+
+| File | What it is |
+|---|---|
+| `prompts/system-prompt.md` | The interviewer's guardrails and the 9-section question spine. Extracted **verbatim** from the "SYSTEM PROMPT / INSTRUCTIONS TO THE MODEL" section of `docs/HM-Role-Design-Intake-Prototype.md`. |
+| `prompts/brief-template.md` | The "ROLE BRIEF — OUTPUT TEMPLATE", verbatim from the same document. |
+
+Edit either file and run `npm run seed` to push the change live. No redeploy needed. The seed
+script refuses to run if any of the 11 sections has gone missing, so a bad edit can't silently
+ship a truncated interview.
+
+`src/lib/brief-schema.ts` is the machine-readable version of the brief template — it is what
+guarantees the generated brief comes back in the right shape.
+
+## Setup
+
+You need accounts at [Supabase](https://supabase.com), [Anthropic](https://console.anthropic.com)
+and (optionally, for email) [Resend](https://resend.com).
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Create the database
+
+In your Supabase project, open **SQL Editor**, paste the entire contents of
+`supabase/migrations/0001_init.sql`, and run it. This creates every table and switches on
+Row-Level Security.
+
+### 3. Configure the email login
+
+Supabase generates and verifies the 6-digit codes. Two settings need changing:
+
+- **Authentication → Emails → Magic Link template.** The default sends a clickable link. Replace
+  the body with something containing `{{ .Token }}` so it sends a code instead:
+  ```html
+  <p>Your Role Design sign-in code is:</p>
+  <p style="font-size:24px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
+  <p>It expires in 60 minutes.</p>
+  ```
+- **Authentication → Emails → SMTP Settings** (optional). Supabase's built-in email is rate
+  limited to a few messages per hour, which is fine for testing. To use Resend, enable custom
+  SMTP with host `smtp.resend.com`, port `465`, username `resend`, and your Resend API key as the
+  password.
+
+### 4. Fill in your environment variables
+
+```bash
+cp .env.local.example .env.local
+```
+
+Then fill in the values — see the comments in that file for where each one comes from.
+`.env.local` is git-ignored and must never be committed.
+
+### 5. Load the interview prompt into the database
+
+```bash
+npm run seed
+```
+
+### 6. Run it
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Commands
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the local development server |
+| `npm run build` | Production build (also typechecks) |
+| `npm run typecheck` | Typecheck only |
+| `npm run lint` | Lint |
+| `npm run seed` | Push `prompts/*.md` into the database as the active template |
 
-## Learn More
+## How the chat stays server-authoritative
 
-To learn more about Next.js, take a look at the following resources:
+The browser posts only `{ sessionId, message }` to `/api/chat`. It never holds the system prompt,
+the interview state, or the transcript — the server reloads all three from Postgres on every turn.
+This is what keeps the guardrails enforceable and the API key private.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Three things enforce it:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `src/components/interview.tsx` overrides the AI SDK's default transport via
+  `prepareSendMessagesRequest` so only the session id and newest message are sent.
+- `src/lib/env.ts` and `src/lib/ai.ts` import `server-only`, which makes the build **fail** if
+  either is ever pulled into client code.
+- Row-Level Security means even a compromised client can only read its own rows.
 
-## Deploy on Vercel
+## Architecture notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **State machine** (`src/lib/interview.ts`) tracks the current section, what's been captured, and
+  the locked north-star goal. A short "state note" is injected into each turn so the model never
+  re-asks a question and can check later requirements trace back to the goal.
+- **Section advancement** (`src/lib/classifier.ts`) runs on Claude Haiku *after* the response has
+  streamed to the user, so it costs no latency. It decides whether a section's requirements are
+  genuinely satisfied rather than trusting the main model to self-track — spec §6.2.
+- **Brief generation** (`/api/roles/[id]/generate-brief`) is a single call using structured output,
+  so the brief's shape is guaranteed rather than parsed out of prose. Both the JSON and a rendered
+  Markdown copy are stored.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Not yet built (Milestones 2–4)
+
+Organizations and sharing, recruiter view and comments, "mark calibrated", the admin template
+editor, PDF export, and ATS integration. The database schema and RLS policies already have the
+shape for these, so Milestone 2 is a policy change rather than a data migration.
