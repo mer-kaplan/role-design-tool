@@ -42,19 +42,34 @@ Row-Level Security.
 
 ### 3. Configure the email login
 
-Supabase generates and verifies the 6-digit codes. Two settings need changing:
+Supabase generates **both** a magic link and a 6-digit code for every sign-in attempt. The app
+accepts either — `/auth/callback` handles the link, and the form on `/login` handles the code. So
+login works on a stock project with no SMTP setup.
 
-- **Authentication → Emails → Magic Link template.** The default sends a clickable link. Replace
-  the body with something containing `{{ .Token }}` so it sends a code instead:
-  ```html
-  <p>Your Role Design sign-in code is:</p>
-  <p style="font-size:24px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
-  <p>It expires in 60 minutes.</p>
-  ```
-- **Authentication → Emails → SMTP Settings** (optional). Supabase's built-in email is rate
-  limited to a few messages per hour, which is fine for testing. To use Resend, enable custom
-  SMTP with host `smtp.resend.com`, port `465`, username `resend`, and your Resend API key as the
-  password.
+**Required (works immediately, no SMTP):** under **Authentication → URL Configuration**, set
+
+- **Site URL** → `http://localhost:3000`
+- **Redirect URLs** → add `http://localhost:3000/**`
+
+That's it. The stock email contains a link; clicking it signs you in. Note the built-in email
+service is rate limited to a couple of messages per hour — fine in practice, since the session
+persists once you're in.
+
+**Optional (unlocks the 6-digit code UX and higher limits):** custom SMTP. Supabase gates email
+*template editing* behind this, which is why the code can't be shown by default. Under
+**Authentication → Emails → SMTP Settings**, enable custom SMTP with host `smtp.resend.com`,
+port `465`, username `resend`, and a Resend API key as the password. Then edit the **Magic Link**
+template to include the code:
+
+```html
+<p>Your Role Design sign-in code is:</p>
+<p style="font-size:24px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
+<p>Or <a href="{{ .ConfirmationURL }}">click here to sign in</a>. Expires in 60 minutes.</p>
+```
+
+Without a domain verified in Resend, you can only send from `onboarding@resend.dev` and only to
+the address your Resend account is registered under — enough for a single test user, not enough
+for real hiring managers.
 
 ### 4. Fill in your environment variables
 

@@ -16,7 +16,7 @@ function LoginForm() {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(searchParams.get('error'));
   const [busy, setBusy] = useState(false);
 
   const supabase = createSupabaseBrowserClient();
@@ -28,7 +28,13 @@ function LoginForm() {
 
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { shouldCreateUser: true },
+      options: {
+        shouldCreateUser: true,
+        // Where the link in the email lands. Supabase sends both a link and a
+        // 6-digit code for the same attempt; whichever the email template
+        // prints, one of the two doors will work.
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      },
     });
 
     setBusy(false);
@@ -90,9 +96,10 @@ function LoginForm() {
         ) : (
           <form onSubmit={verifyCode} className="mt-10 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="code">Enter the 6-digit code</Label>
+              <Label htmlFor="code">Check your email</Label>
               <p className="text-sm text-muted-foreground">
-                We sent it to <span className="text-foreground">{email}</span>.
+                We sent a sign-in email to <span className="text-foreground">{email}</span>.
+                Click the link in it — or, if it shows a 6-digit code, enter that below.
               </p>
               <Input
                 id="code"

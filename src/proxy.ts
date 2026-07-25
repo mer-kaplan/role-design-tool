@@ -40,17 +40,21 @@ export default async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  const isAuthRoute = pathname.startsWith('/login');
+  const isLoginPage = pathname.startsWith('/login');
+  // The magic-link callback must stay reachable while signed out — it is what
+  // creates the session in the first place.
+  const isAuthCallback = pathname.startsWith('/auth');
   const isPublicApi = pathname.startsWith('/api/auth');
+  const isPublic = isLoginPage || isAuthCallback || isPublicApi;
 
-  if (!user && !isAuthRoute && !isPublicApi) {
+  if (!user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.searchParams.set('next', pathname);
     return NextResponse.redirect(url);
   }
 
-  if (user && isAuthRoute) {
+  if (user && isLoginPage) {
     const url = request.nextUrl.clone();
     url.pathname = '/dashboard';
     url.search = '';
