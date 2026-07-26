@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/server';
 import { getActiveTemplate } from '@/lib/prompts';
 import { chatModel } from '@/lib/ai';
 import { initialState, buildStateNote } from '@/lib/interview';
+import { WRITING_RULES } from '@/lib/writing-rules';
 
 /**
  * POST /api/roles/:id/start-interview
@@ -64,7 +65,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     // from it) and then begin with Section 1.
     const { text, usage } = await generateText({
       model: chatModel(),
-      system: template.system_prompt,
+      system: `${template.system_prompt}
+
+${WRITING_RULES}`,
       messages: [
         {
           role: 'user',

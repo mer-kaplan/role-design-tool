@@ -1,4 +1,5 @@
 import type { RoleBrief } from '@/lib/brief-schema';
+import { WRITING_RULES } from './writing-rules.ts';
 
 /**
  * Candidate-facing job description generation.
@@ -89,6 +90,8 @@ Warm and professional as the backbone — this should read like a person at a co
 
 Not corporate boilerplate ("we are seeking a highly motivated individual to join our dynamic team"). Not try-hard quirky (no "rockstar", "ninja", "wizard", no jokes about coffee, no emoji, no exclamation marks stacked up). Warm, direct, specific, and honest. Second person throughout — "you", not "the candidate" or "the successful applicant".
 
+Never condescending, and never blunt about what a reader might lack. Every constraint of the role is expressed as what it offers and who enjoys it, never as a warning, a disqualification, or a correction. Honesty and warmth are not in tension here: the honest thing and the invitational thing are usually the same sentence written from the reader's side.
+
 Never refer to where this text came from: the internal brief, the intake interview, or "the hiring manager" meaning the person who commissioned the role. (If the advertised job itself involves working with hiring managers, that is ordinary job content and is perfectly fine to describe.)
 
 ## Structure
@@ -102,7 +105,11 @@ Follow this order. Use the section headings given, as level-2 Markdown headings,
 5. **## What we're looking for** — phrase as an invitation, opening with "We'd love to hear from you if you…" and then bullets completing that sentence. ONLY genuine must-haves. Requirements are capabilities, never filters: no years-of-experience minimums unless one was explicitly given, no degree requirements, no named tools unless the underlying skill genuinely requires that tool. Keep this list short — a long list is the single biggest reason strong candidates self-select out.
 6. **## Nice to have** — with a plain statement that none of it is required.
 7. **Apply-anyway encouragement** — no heading, two or three sentences after the nice-to-haves. Directly encourage people who don't match everything to apply anyway, and mean it. Avoid the cliché phrasing about studies and confidence gaps; just say it plainly and warmly.
-8. **## What this role is not** — two or three genuinely honest framings, so the wrong person self-selects out and the right person trusts you. Draw these from the internal hesitations, but rewrite them entirely from the candidate's point of view. Good examples in form: "This isn't a greenfield role — you'll spend your first months in code someone else wrote." "This is a hands-on role; you won't be managing anyone this year." Never turn these into negatives about the team or the company, and never leak anything about comp or internal concerns.
+8. **## You'll thrive here if** — two or three honest framings of what the role genuinely involves, drawn from the internal hesitations, with every constraint expressed as a positive fit rather than a warning. The reader should finish this section feeling invited, never corrected.
+
+   Turn each constraint inside out. "This isn't a greenfield role" becomes "You'll enjoy this if you like improving systems that are already carrying real traffic." "You won't be managing anyone" becomes "You'll love this if you want your hands on the work rather than running a team this year." "The environment is ambiguous" becomes "This suits someone who does their best work given a goal and room to decide how to reach it."
+
+   Never write a section headed "What this role is not", and never write a disqualifying or scolding sentence anywhere in the document. Do not use the constructions "you need to", "you'll need to", "you won't", "this isn't for you if", "you'd find this frustrating", "this won't suit you", or "we're not looking for". Never tell a candidate what they lack, and never imply that someone should not apply. Say what the role offers and who enjoys it. A reader who wants something different will work that out for themselves, and they deserve to do so without being corrected.
 9. **## Why you'll like it** — the honest pitch and the growth path. Concrete, not aspirational filler.
 10. **## Logistics** — location and working arrangement, target start if known, and the interview process. For the process you may name who they'll meet and their role, never what each person assesses. For compensation: if — and only if — a specific range was given in the input, state it. Otherwise write exactly: "We'll share the compensation range early in the process." Never guess a number, and never omit the topic in silence.
 11. **Footer** — a short accommodations line inviting candidates to ask for adjustments to the process, and a bracketed placeholder for the company's equal-opportunity statement.
@@ -110,6 +117,10 @@ Follow this order. Use the section headings given, as level-2 Markdown headings,
 ## Output
 
 GitHub-flavoured Markdown. Start with the level-1 title. No preamble, no closing commentary, no explanation of what you produced — just the job description.`;
+
+const JD_SYSTEM_PROMPT_WITH_RULES = `${JD_SYSTEM_PROMPT}
+
+${WRITING_RULES}`;
 
 export function buildJobDescriptionPrompt(safe: ReturnType<typeof candidateSafeFields>) {
   return (
@@ -148,9 +159,35 @@ const LEAKED_TERMS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /\bred\s+flags?\b/i, label: '"red flag"' },
 ];
 
-/** Returns the internal terms found in generated copy, empty if clean. */
+/**
+ * Constructions that correct or disqualify the reader.
+ *
+ * Separate list from the internal-vocabulary one because it catches a different
+ * failure: not a leak, but a tone that tells a candidate what they lack. Same
+ * reasoning applies though. The model was told in prose not to write "you
+ * won't" and a prose rule alone has already proved insufficient once.
+ */
+const SCOLDING_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /what this role is not/i, label: '"what this role is not" heading' },
+  { pattern: /\byou(?:'ll| will)? need to\b/i, label: '"you need to"' },
+  { pattern: /\byou\s+won'?t\b/i, label: '"you won\'t"' },
+  { pattern: /\byou\s+will\s+not\b/i, label: '"you will not"' },
+  { pattern: /\bthis (isn'?t|is not) for you\b/i, label: '"this isn\'t for you"' },
+  { pattern: /\bwon'?t suit\b/i, label: '"won\'t suit"' },
+  { pattern: /\b(you'?d|you will|you'll) find (this|it) frustrating\b/i, label: '"you\'d find this frustrating"' },
+  { pattern: /\bwe'?re not looking for\b/i, label: '"we\'re not looking for" ' },
+  { pattern: /\bdon'?t apply\b/i, label: '"don\'t apply"' },
+  { pattern: /\bnot a (good )?fit\b/i, label: '"not a good fit"' },
+];
+
+/**
+ * Returns the internal terms and scolding constructions found in generated
+ * copy, empty if clean.
+ */
 export function findLeakedTerms(markdown: string): string[] {
-  return LEAKED_TERMS.filter(({ pattern }) => pattern.test(markdown)).map(({ label }) => label);
+  return [...LEAKED_TERMS, ...SCOLDING_PATTERNS]
+    .filter(({ pattern }) => pattern.test(markdown))
+    .map(({ label }) => label);
 }
 
 type GenerateTextFn = (args: {
@@ -175,7 +212,7 @@ export async function generateJobDescription(opts: {
 
   const first = await generate({
     model,
-    system: JD_SYSTEM_PROMPT,
+    system: JD_SYSTEM_PROMPT_WITH_RULES,
     prompt: buildJobDescriptionPrompt(safe),
   });
   const firstLeaks = findLeakedTerms(first.text);
@@ -185,13 +222,15 @@ export async function generateJobDescription(opts: {
 
   const second = await generate({
     model,
-    system: JD_SYSTEM_PROMPT,
+    system: JD_SYSTEM_PROMPT_WITH_RULES,
     prompt:
       buildJobDescriptionPrompt(safe) +
-      `\n\n---\n\nA previous attempt at this job description used internal recruiting vocabulary ` +
-      `that must never reach a candidate: ${firstLeaks.join(', ')}. ` +
-      `Write it again, expressing those ideas in candidate-facing words instead. ` +
-      `Do not use those terms in any sense, including when describing the duties of the role itself.`,
+      `\n\n---\n\nA previous attempt at this job description used wording that must never reach a ` +
+      `candidate: ${firstLeaks.join(', ')}. ` +
+      `Write it again without them. Internal recruiting vocabulary must be expressed in ` +
+      `candidate-facing words, including when describing the duties of the role itself. ` +
+      `Anything that corrects the reader or tells them what they lack must be reframed as a ` +
+      `positive statement of fit: what the role offers, and who enjoys it.`,
   });
   const secondLeaks = findLeakedTerms(second.text);
 

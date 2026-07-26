@@ -6,6 +6,7 @@ import { getActiveTemplate } from '@/lib/prompts';
 import { chatModel } from '@/lib/ai';
 import { classifyTurn } from '@/lib/classifier';
 import { buildStateNote, pushHistory, type InterviewState } from '@/lib/interview';
+import { WRITING_RULES } from '@/lib/writing-rules';
 
 export const maxDuration = 60;
 
@@ -98,7 +99,9 @@ export async function POST(request: Request) {
 
     const result = streamText({
       model: chatModel(),
-      system: template.system_prompt,
+      system: `${template.system_prompt}
+
+${WRITING_RULES}`,
       messages: modelMessages,
 
       async onFinish({ text, usage }) {

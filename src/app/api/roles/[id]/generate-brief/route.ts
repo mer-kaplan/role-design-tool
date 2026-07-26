@@ -5,6 +5,7 @@ import { getActiveTemplate } from '@/lib/prompts';
 import { briefModel } from '@/lib/ai';
 import { briefSchema } from '@/lib/brief-schema';
 import { renderBriefMarkdown } from '@/lib/brief-markdown';
+import { buildBriefSystemPrompt, buildBriefUserPrompt } from '@/lib/brief-generation';
 import { serverEnv } from '@/lib/env';
 import type { InterviewState } from '@/lib/interview';
 
@@ -64,22 +65,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const { object, usage } = await generateObject({
       model: briefModel(),
       schema: briefSchema,
-      system:
-        template.system_prompt +
-        '\n\n---\n\nThe interview is now over. Your only remaining job is to produce the Role Brief ' +
-        'from the transcript, in the structured form requested. Fill only what you actually learned ' +
-        'in the interview — never invent details the hiring manager did not give you. Mark anything ' +
-        'you did not learn as exactly "[OPEN — for recruiter]". Keep it tight and skimmable: a ' +
-        'recruiter should read it in three minutes.' +
-        (briefTemplateMarkdown
-          ? `\n\nFor reference, the brief you are filling in follows this template:\n\n${briefTemplateMarkdown}`
-          : ''),
-      prompt:
-        (state.northStarGoal
-          ? `The north-star goal locked during the interview was: "${state.northStarGoal}"\n` +
-            `Use this verbatim as the goal, and make sure every must-have traces back to it or is flagged.\n\n`
-          : '') +
-        `Here is the full interview transcript:\n\n${conversation}`,
+      system: buildBriefSystemPrompt(template.system_prompt, briefTemplateMarkdown),
+      prompt: buildBriefUserPrompt(state.northStarGoal, conversation),
     });
 
     const markdown = renderBriefMarkdown(object);
