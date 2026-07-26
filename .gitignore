@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Commit the template so collaborators know which vars are needed
 !.env.local.example
+
+# Internal product/strategy docs — kept locally, never published
+docs/
