@@ -1,6 +1,6 @@
 -- ===========================================================================
 -- Role Design Tool — initial schema
--- Mirrors section 4 of docs/Role-Design-Tool-Build-Spec.md
+-- Mirrors the data model in the internal build spec (not in this repo).
 --
 -- Milestone 1 only exercises a single user, but the full multi-user shape is
 -- created up front so Milestone 2 (orgs, sharing, recruiter access) is a

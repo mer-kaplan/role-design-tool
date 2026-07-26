@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Internal product/strategy docs — kept locally, never published
 docs/
+
+# macOS
+.DS_Store

@@ -4,7 +4,7 @@ import { z } from 'zod';
  * The Role Brief schema.
  *
  * This is a direct, field-for-field translation of the "ROLE BRIEF — OUTPUT
- * TEMPLATE" section of `docs/HM-Role-Design-Intake-Prototype.md` (kept
+ * TEMPLATE" section of the source interview prototype (internal; kept
  * verbatim as `prompts/brief-template.md`).
  *
  * Every field is REQUIRED rather than optional. That is deliberate: the

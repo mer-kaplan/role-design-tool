@@ -1,142 +1,211 @@
 # Role Design Tool
 
-A hiring manager logs in, starts a role, and has a guided ~25–30 minute conversation with an AI
-interviewer constrained by a fixed question spine. At the end it produces a structured **Role
-Brief** their recruiter reads before the intake meeting.
+**A guided interview that makes hiring managers define a role — properly — before they meet their recruiter.**
 
-This repository implements **Milestone 1** of `docs/Role-Design-Tool-Build-Spec.md`: single-user
-email-OTP auth, create a role, run the interview with streaming, generate and view the brief.
+Most hiring managers walk into the first recruiter conversation with a real pain point and a vague
+idea. They haven't defined what the role produces, or what *excellent, good, bad and awful* actually
+look like in the seat. So the interview loop becomes the place where the role gets figured out —
+which burns weeks of recruiter, interviewer and candidate time calibrating against a target that
+didn't exist yet.
 
-## The two files that matter
+This tool forces the upfront pass. In ~25–30 minutes of guided, adaptive conversation, an AI
+interviewer walks the hiring manager through a fixed 9-section spine and produces a **Role Brief**
+the recruiter reads before the intake meeting.
 
-The product logic lives in plain text, not buried in code:
+<!--
+  SCREENSHOT PLACEHOLDER
+  Drop a PNG named `screenshot.png` in the repo root and it will appear here.
+  Best shot: the interview screen mid-conversation, with the north-star goal
+  pinned under the header and the progress bar part-way along.
+-->
+<p align="center">
+  <img src="screenshot.png" alt="The interview screen: a single calm chat column with the current section, a progress bar, elapsed time, and the north-star goal pinned beneath the header." width="800">
+</p>
 
-| File | What it is |
+---
+
+## What makes it different from a form
+
+**One north-star goal, everything derived backwards from it.** Early on the hiring manager commits
+to a single sentence — *"Success in this role means someone who ___"* — and it's pinned to the top
+of the screen and the brief. Success criteria, competencies, must-haves, the scoring rubric and
+sourcing signals are then all worked **backwards** from it. Job descriptions run this in reverse,
+starting from a wishlist of skills and hoping it produces output. Any requirement that can't be
+traced back to the goal gets flagged.
+
+**It pulls the whole performance spectrum, not just "good."** The interview pushes for concrete,
+observable descriptions of *excellent, good, bad and awful* — plus real people who'd excel, a
+work-sample benchmark, and an anti-pattern who fails. That gives interviewers a scoring rubric
+instead of one fuzzy ideal.
+
+**It argues back.** Vague answers get probed exactly once. Must-have lists get capped around five
+and reject-tested one by one. Requirements that look like proxies — a pedigree, a specific tool,
+inflated years of experience — get named out loud when they diverge from what the outcomes actually
+demand. Surfacing that gap is one of the highest-value moments in the interview.
+
+**It never asks about compensation.** Comp is set by HR, the exec team and the recruiter through
+benchmarking. Asking the hiring manager produces an anchor that's usually wrong, so the interview
+declines to collect one.
+
+**Gaps stay visible.** Anything not covered is marked `[OPEN — for recruiter]` rather than silently
+omitted, so the recruiter knows exactly where to push.
+
+---
+
+## Stack
+
+| Layer | Choice |
 |---|---|
-| `prompts/system-prompt.md` | The interviewer's guardrails and the 9-section question spine. Extracted **verbatim** from the "SYSTEM PROMPT / INSTRUCTIONS TO THE MODEL" section of `docs/HM-Role-Design-Intake-Prototype.md`. |
-| `prompts/brief-template.md` | The "ROLE BRIEF — OUTPUT TEMPLATE", verbatim from the same document. |
+| Framework | Next.js 16 (App Router) · React 19 · TypeScript |
+| Styling | Tailwind CSS 4 · shadcn/ui |
+| Database & auth | Supabase (Postgres, Auth, Row-Level Security) |
+| LLM | Anthropic Claude, called server-side only |
+| Streaming | Vercel AI SDK |
+| Hosting | Vercel |
 
-Edit either file and run `npm run seed` to push the change live. No redeploy needed. The seed
-script refuses to run if any of the 11 sections has gone missing, so a bad edit can't silently
-ship a truncated interview.
+Models are per-task: **Sonnet** for the live conversation, **Haiku** for cheap background
+section-tracking, **Opus** for the one-shot brief synthesis. All three are configurable by
+environment variable.
 
-`src/lib/brief-schema.ts` is the machine-readable version of the brief template — it is what
-guarantees the generated brief comes back in the right shape.
+---
+
+## Architecture
+
+The chat is a **server-authoritative state machine**. The browser posts only
+`{ sessionId, message }` — it never holds the system prompt, the interview state, or the transcript.
+The server reloads all three from Postgres on every turn.
+
+```
+Browser (chat UI)
+   │  { sessionId, message }        ← nothing else
+   ▼
+/api/chat  (server)
+   │  1. authenticate
+   │  2. load transcript + state from Postgres
+   │  3. build prompt = [system prompt] + [transcript] + [state note]
+   │  4. stream Claude's reply
+   │  5. persist the turn, advance the state machine
+   ▼
+Anthropic API   (key in a server-only env var, never sent to the browser)
+```
+
+Three things enforce that boundary:
+
+- The AI SDK's default transport is overridden via `prepareSendMessagesRequest`, so only the session
+  id and newest message are ever sent.
+- `src/lib/env.ts` and `src/lib/ai.ts` import `server-only`, which makes the build **fail** if either
+  is pulled into client code.
+- Row-Level Security means even a fully compromised client can only reach its own rows.
+
+**Section advancement** runs on Haiku *after* the response has streamed, so it costs the user no
+latency, and it decides whether a section's requirements are genuinely satisfied rather than
+trusting the conversational model to self-track.
+
+**Brief generation** is a single call using structured output, so the brief's shape is guaranteed
+rather than parsed out of prose. Both the JSON and a rendered Markdown copy are stored.
+
+**The job description** is generated from a deliberately **redacted subset** of the brief. Benchmark
+names (real people), the bad/awful descriptions, anti-patterns and calibration notes are never
+included in the request — structurally, not by instruction.
+
+---
+
+## The file that is the product
+
+`prompts/system-prompt.md` holds the interviewer's guardrails and the full 9-section question spine.
+`prompts/brief-template.md` holds the output template. Both are plain text, not buried in code.
+
+Edit either and run `npm run seed` to push the change live — no redeploy. The app reads the active
+template from the database on every turn, so an in-progress interview picks up changes on its next
+message. The seed script refuses to run if any of the 11 sections has gone missing, so a bad edit
+can't silently ship a truncated interview.
+
+---
 
 ## Setup
 
-You need accounts at [Supabase](https://supabase.com), [Anthropic](https://console.anthropic.com)
-and (optionally, for email) [Resend](https://resend.com).
+Requires accounts at [Supabase](https://supabase.com) and
+[Anthropic](https://console.anthropic.com). Node 20+.
 
-### 1. Install dependencies
+**1. Install**
 
 ```bash
 npm install
 ```
 
-### 2. Create the database
+**2. Create the database.** In Supabase, open **SQL Editor** and run each file in
+`supabase/migrations/` in order: `0001_init.sql`, then `0002_job_descriptions.sql`. This creates
+every table and switches on Row-Level Security.
 
-In your Supabase project, open **SQL Editor** and run each file in `supabase/migrations/` in
-order, oldest first:
+**3. Configure sign-in.** Under **Authentication → URL Configuration**, set **Site URL** to
+`http://localhost:3000` and add `http://localhost:3000/**` to **Redirect URLs**.
 
-1. `0001_init.sql` — every table, plus Row-Level Security
-2. `0002_job_descriptions.sql` — the candidate-facing job description table
+Supabase issues both a magic link and a 6-digit code for each sign-in attempt, and the app accepts
+either — so login works with no SMTP setup. To show the code in the email you need custom SMTP
+(Supabase gates template editing behind it); point it at any provider and add `{{ .Token }}` to the
+Magic Link template.
 
-Each one is safe to run once. Re-running produces "already exists" errors, which are harmless but
-mean nothing new was applied.
-
-### 3. Configure the email login
-
-Supabase generates **both** a magic link and a 6-digit code for every sign-in attempt. The app
-accepts either — `/auth/callback` handles the link, and the form on `/login` handles the code. So
-login works on a stock project with no SMTP setup.
-
-**Required (works immediately, no SMTP):** under **Authentication → URL Configuration**, set
-
-- **Site URL** → `http://localhost:3000`
-- **Redirect URLs** → add `http://localhost:3000/**`
-
-That's it. The stock email contains a link; clicking it signs you in. Note the built-in email
-service is rate limited to a couple of messages per hour — fine in practice, since the session
-persists once you're in.
-
-**Optional (unlocks the 6-digit code UX and higher limits):** custom SMTP. Supabase gates email
-*template editing* behind this, which is why the code can't be shown by default. Under
-**Authentication → Emails → SMTP Settings**, enable custom SMTP with host `smtp.resend.com`,
-port `465`, username `resend`, and a Resend API key as the password. Then edit the **Magic Link**
-template to include the code:
-
-```html
-<p>Your Role Design sign-in code is:</p>
-<p style="font-size:24px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
-<p>Or <a href="{{ .ConfirmationURL }}">click here to sign in</a>. Expires in 60 minutes.</p>
-```
-
-Without a domain verified in Resend, you can only send from `onboarding@resend.dev` and only to
-the address your Resend account is registered under — enough for a single test user, not enough
-for real hiring managers.
-
-### 4. Fill in your environment variables
+**4. Environment variables**
 
 ```bash
 cp .env.local.example .env.local
 ```
 
-Then fill in the values — see the comments in that file for where each one comes from.
+| Variable | Where it comes from |
+|---|---|
+| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys. **Server-only.** |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → Data API |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Same page. Safe in the browser; RLS protects the data. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API Keys. **Bypasses RLS — treat like a root password.** |
+| `ANTHROPIC_CHAT_MODEL` etc. | Optional model overrides; sensible defaults are built in. |
+
 `.env.local` is git-ignored and must never be committed.
 
-### 5. Load the interview prompt into the database
+**5. Load the interview prompt**
 
 ```bash
 npm run seed
 ```
 
-### 6. Run it
+**6. Run**
 
 ```bash
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open <http://localhost:3000>.
+
+---
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Start the local development server |
+| `npm run dev` | Local development server |
 | `npm run build` | Production build (also typechecks) |
 | `npm run typecheck` | Typecheck only |
 | `npm run lint` | Lint |
 | `npm run seed` | Push `prompts/*.md` into the database as the active template |
 
-## How the chat stays server-authoritative
+---
 
-The browser posts only `{ sessionId, message }` to `/api/chat`. It never holds the system prompt,
-the interview state, or the transcript — the server reloads all three from Postgres on every turn.
-This is what keeps the guardrails enforceable and the API key private.
+## Status
 
-Three things enforce it:
+This is **Milestone 1** — a single-user vertical slice: email sign-in, create a role, run the
+interview with streaming, generate and read the brief, then generate a candidate-facing job
+description from it.
 
-- `src/components/interview.tsx` overrides the AI SDK's default transport via
-  `prepareSendMessagesRequest` so only the session id and newest message are sent.
-- `src/lib/env.ts` and `src/lib/ai.ts` import `server-only`, which makes the build **fail** if
-  either is ever pulled into client code.
-- Row-Level Security means even a compromised client can only read its own rows.
+Not yet built: organizations and sharing, the recruiter view with comments and "mark calibrated",
+an admin editor for the prompt, PDF export, and ATS integration. The schema and RLS policies
+already have the shape for these, so multi-user is a policy change rather than a data migration.
 
-## Architecture notes
+---
 
-- **State machine** (`src/lib/interview.ts`) tracks the current section, what's been captured, and
-  the locked north-star goal. A short "state note" is injected into each turn so the model never
-  re-asks a question and can check later requirements trace back to the goal.
-- **Section advancement** (`src/lib/classifier.ts`) runs on Claude Haiku *after* the response has
-  streamed to the user, so it costs no latency. It decides whether a section's requirements are
-  genuinely satisfied rather than trusting the main model to self-track — spec §6.2.
-- **Brief generation** (`/api/roles/[id]/generate-brief`) is a single call using structured output,
-  so the brief's shape is guaranteed rather than parsed out of prose. Both the JSON and a rendered
-  Markdown copy are stored.
+## Credits
 
-## Not yet built (Milestones 2–4)
+The interview design draws on the scorecard model from Smart & Street's *Who: The A Method for
+Hiring*, Greenhouse's structured-hiring guidance, and standard recruiter intake practice.
 
-Organizations and sharing, recruiter view and comments, "mark calibrated", the admin template
-editor, PDF export, and ATS integration. The database schema and RLS policies already have the
-shape for these, so Milestone 2 is a policy change rather than a data migration.
+## License
+
+MIT

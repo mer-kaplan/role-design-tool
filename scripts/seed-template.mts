@@ -6,7 +6,7 @@
  *
  * `prompts/system-prompt.md` is the editable source of truth — it is extracted
  * verbatim from the "SYSTEM PROMPT / INSTRUCTIONS TO THE MODEL" section of
- * docs/HM-Role-Design-Intake-Prototype.md. Edit that file and re-run this
+ * the source interview prototype (internal, not in this repo). Edit it and re-run this
  * script to change the interview. Re-running is safe; it updates in place.
  */
 
