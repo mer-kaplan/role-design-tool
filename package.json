@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "node --env-file=.env.local scripts/seed-template.mts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "regenerate-jd": "node --env-file=.env.local scripts/regenerate-jd.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.20",
