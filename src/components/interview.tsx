@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
@@ -153,15 +154,22 @@ export function Interview({
       <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur">
         <div className="mx-auto w-full max-w-2xl px-6 py-4">
           <div className="flex items-baseline justify-between gap-4 text-sm">
-            <span className="font-medium">
-              {state.isComplete
-                ? 'All sections covered'
-                : `${state.sectionLabel} · section ${state.sectionNumber} of ${state.totalSections}`}
-            </span>
+            <Link
+              href="/dashboard"
+              className="shrink-0 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              title="Your answers are saved — you can come back to this interview any time"
+            >
+              ← All roles
+            </Link>
             <span className={overTime ? 'text-amber-600' : 'text-muted-foreground'}>
               {state.elapsedMinutes} / {state.targetMinutes} min
             </span>
           </div>
+          <p className="mt-3 text-sm font-medium">
+            {state.isComplete
+              ? 'All sections covered'
+              : `${state.sectionLabel} · section ${state.sectionNumber} of ${state.totalSections}`}
+          </p>
           <Progress value={state.progressPct} className="mt-3 h-1" />
           <p className="mt-2 truncate text-xs text-muted-foreground">{roleTitle}</p>
         </div>
@@ -213,7 +221,7 @@ export function Interview({
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Type your answer…"
+              placeholder={'Type your answer… or say “I don’t know” and we’ll flag it for your recruiter'}
               rows={3}
               disabled={busy || generating}
               className="resize-none"
@@ -252,7 +260,7 @@ export function Interview({
             </div>
           </form>
           <p className="mt-2 text-xs text-muted-foreground">
-            Autosaved. You can close this and pick up where you left off. Answering out loud with
+            Autosaved — close this any time and pick up where you left off. Answering out loud with
             dictation usually gives a better brief than typing.
           </p>
         </div>
