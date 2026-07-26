@@ -8,7 +8,10 @@ import { renderBriefMarkdown } from '@/lib/brief-markdown';
 import { serverEnv } from '@/lib/env';
 import type { InterviewState } from '@/lib/interview';
 
-export const maxDuration = 120;
+// 60s is the ceiling on Vercel's Hobby plan. Brief and job-description
+// synthesis are single long calls, so if either starts timing out the fix is a
+// plan that allows a longer maxDuration, not a smaller model.
+export const maxDuration = 60;
 
 /**
  * POST /api/roles/:id/generate-brief

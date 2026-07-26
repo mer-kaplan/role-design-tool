@@ -5,7 +5,10 @@ import { briefModel } from '@/lib/ai';
 import { serverEnv } from '@/lib/env';
 import type { RoleBrief } from '@/lib/brief-schema';
 
-export const maxDuration = 120;
+// 60s is the ceiling on Vercel's Hobby plan. Brief and job-description
+// synthesis are single long calls, so if either starts timing out the fix is a
+// plan that allows a longer maxDuration, not a smaller model.
+export const maxDuration = 60;
 
 /**
  * The brief is an internal document. These fields must never reach a
