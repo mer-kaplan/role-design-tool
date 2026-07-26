@@ -36,6 +36,29 @@ import { WRITING_RULES } from './writing-rules.ts';
  * Key names below double as handling instructions for the two fields that are
  * useful but need translation rather than quotation.
  */
+/**
+ * A real compensation range from the brief, or null.
+ *
+ * The interview deliberately never asks about comp, so this is almost always
+ * null and the job description falls back to its bracketed placeholder. The
+ * lookup exists for briefs generated before comp was removed from the schema,
+ * and for any future path that supplies a range from outside the interview.
+ *
+ * Requires a digit: a brief that recorded "competitive" or "TBD" must not have
+ * that phrase promoted into the salary line of a published job post.
+ */
+function capturedCompensationRange(b: RoleBrief): string | null {
+  const legacy = (b as unknown as Record<string, unknown>).comp_band;
+  if (typeof legacy !== 'string') return null;
+
+  const value = legacy.trim();
+  if (!value) return null;
+  if (/^\[OPEN/i.test(value)) return null;
+  if (!/\d/.test(value)) return null;
+
+  return value;
+}
+
 export function candidateSafeFields(b: RoleBrief) {
   return {
     role_title: b.role_title,
@@ -65,6 +88,12 @@ export function candidateSafeFields(b: RoleBrief) {
     internal_hesitations_translate_do_not_quote: b.pitch.likely_objections,
 
     timeline: b.process.timeline_constraints,
+
+    /**
+     * A real salary range if one was ever captured, otherwise null. Null means
+     * the compensation block keeps its bracketed placeholder for a human.
+     */
+    compensation_range: capturedCompensationRange(b),
   };
 }
 
@@ -111,8 +140,15 @@ Follow this order. Use the section headings given, as level-2 Markdown headings,
 
    Never write a section headed "What this role is not", and never write a disqualifying or scolding sentence anywhere in the document. Do not use the constructions "you need to", "you'll need to", "you won't", "this isn't for you if", "you'd find this frustrating", "this won't suit you", or "we're not looking for". Never tell a candidate what they lack, and never imply that someone should not apply. Say what the role offers and who enjoys it. A reader who wants something different will work that out for themselves, and they deserve to do so without being corrected.
 9. **## Why you'll like it** — the honest pitch and the growth path. Concrete, not aspirational filler.
-10. **## Logistics** — location and working arrangement, target start if known, and the interview process. For the process you may name who they'll meet and their role, never what each person assesses. For compensation: if — and only if — a specific range was given in the input, state it. Otherwise write exactly: "We'll share the compensation range early in the process." Never guess a number, and never omit the topic in silence.
-11. **Footer** — a short accommodations line inviting candidates to ask for adjustments to the process, and a bracketed placeholder for the company's equal-opportunity statement.
+10. **## Logistics** — location and working arrangement, target start if known, and the interview process. For the process you may name who they'll meet and their role, never what each person assesses. Do not mention compensation here; it has its own section below.
+11. **## Compensation and benefits** — always present, never omitted. Reproduce this block as a plain paragraph, word for word, changing only what the rules below permit:
+
+    "[Company] is committed to pay transparency. The base salary range for this role is [$X to $Y], set by location and level. Where you land depends on factors like your experience, skills, and the scope of the role. We also offer [equity and/or bonus, if applicable] and a benefits package including [health, dental, and vision; retirement contributions; paid time off; parental and family support; and more]. We'll walk you through the specifics early on."
+
+    The only permitted substitution is the salary range. If \`compensation_range\` in the input holds a real range, replace \`[$X to $Y]\` with it and drop those brackets. If it is null, leave \`[$X to $Y]\` exactly as written.
+
+    Leave \`[Company]\`, \`[equity and/or bonus, if applicable]\` and the benefits bracket in place as placeholders for a human, unless the input genuinely supplies those facts. Never invent a salary figure, an equity grant, a bonus, or a benefit. A bracket a recruiter fills in is correct; a plausible invented number is a legal and trust problem.
+12. **Footer** — a short accommodations line inviting candidates to ask for adjustments to the process, and a bracketed placeholder for the company's equal-opportunity statement.
 
 ## Output
 
@@ -181,14 +217,55 @@ const SCOLDING_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
 ];
 
 /**
- * Returns the internal terms and scolding constructions found in generated
- * copy, empty if clean.
+ * Content the job description must always carry.
+ *
+ * The compensation and benefits block is required on every post, so its absence
+ * is checked rather than assumed. An omitted pay-transparency statement is a
+ * compliance problem in several markets, which makes it worth a deterministic
+ * check rather than trust in the structure section of the prompt.
  */
-export function findLeakedTerms(markdown: string): string[] {
-  return [...LEAKED_TERMS, ...SCOLDING_PATTERNS]
+const REQUIRED_BLOCKS: Array<{ pattern: RegExp; label: string }> = [
+  {
+    pattern: /committed to pay transparency/i,
+    label: 'the compensation and benefits block is missing',
+  },
+];
+
+/** Fabricated salary figures outside the sanctioned placeholder. */
+const INVENTED_PAY: Array<{ pattern: RegExp; label: string }> = [
+  {
+    pattern: /\$\s?\d[\d,]*\s?[kK]?\s*(?:-|to|–)\s*\$?\s?\d[\d,]*\s?[kK]?/,
+    label: 'a salary range not present in the input',
+  },
+];
+
+/**
+ * Returns everything wrong with generated copy: internal vocabulary, scolding
+ * constructions, missing required blocks, and invented pay figures. Empty if
+ * clean.
+ *
+ * `allowedRange` is the real range from the brief, when one exists, so a
+ * legitimately supplied figure is not reported as fabricated.
+ */
+export function findLeakedTerms(markdown: string, allowedRange?: string | null): string[] {
+  const problems = [...LEAKED_TERMS, ...SCOLDING_PATTERNS]
     .filter(({ pattern }) => pattern.test(markdown))
     .map(({ label }) => label);
+
+  for (const { pattern, label } of REQUIRED_BLOCKS) {
+    if (!pattern.test(markdown)) problems.push(label);
+  }
+
+  // A range is only acceptable if the brief actually supplied one.
+  if (!allowedRange) {
+    for (const { pattern, label } of INVENTED_PAY) {
+      if (pattern.test(markdown)) problems.push(label);
+    }
+  }
+
+  return problems;
 }
+
 
 type GenerateTextFn = (args: {
   model: unknown;
@@ -215,7 +292,7 @@ export async function generateJobDescription(opts: {
     system: JD_SYSTEM_PROMPT_WITH_RULES,
     prompt: buildJobDescriptionPrompt(safe),
   });
-  const firstLeaks = findLeakedTerms(first.text);
+  const firstLeaks = findLeakedTerms(first.text, safe.compensation_range);
   if (firstLeaks.length === 0) {
     return { markdown: first.text, leaks: [], attempts: 1 };
   }
@@ -225,14 +302,16 @@ export async function generateJobDescription(opts: {
     system: JD_SYSTEM_PROMPT_WITH_RULES,
     prompt:
       buildJobDescriptionPrompt(safe) +
-      `\n\n---\n\nA previous attempt at this job description used wording that must never reach a ` +
-      `candidate: ${firstLeaks.join(', ')}. ` +
+      `\n\n---\n\nA previous attempt at this job description had these problems: ` +
+      `${firstLeaks.join('; ')}. ` +
       `Write it again without them. Internal recruiting vocabulary must be expressed in ` +
       `candidate-facing words, including when describing the duties of the role itself. ` +
       `Anything that corrects the reader or tells them what they lack must be reframed as a ` +
-      `positive statement of fit: what the role offers, and who enjoys it.`,
+      `positive statement of fit: what the role offers, and who enjoys it. ` +
+      `The compensation and benefits block is required and must appear word for word, with ` +
+      `its bracketed placeholders intact unless the input supplied a real value.`,
   });
-  const secondLeaks = findLeakedTerms(second.text);
+  const secondLeaks = findLeakedTerms(second.text, safe.compensation_range);
 
   return secondLeaks.length <= firstLeaks.length
     ? { markdown: second.text, leaks: secondLeaks, attempts: 2 }
