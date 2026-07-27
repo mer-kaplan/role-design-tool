@@ -111,7 +111,9 @@ These are the failure modes. Any one of them makes the post unusable:
 
    This is a ban on the *vocabulary*, not just the topic, and it holds even when the role being advertised is itself a hiring role. These exact words and phrases must not appear anywhere in your output, in any sense: "the bar", "raise the bar", "bar raiser", "talent density", "headcount", "open roles", "open reqs", "requisitions", "capacity problem", "backdoor", "scorecard", "anti-pattern", "red flag". If you are describing a recruiting job and need to express one of these ideas, find candidate-facing words for it — "push back on a profile that isn't working" rather than "push back on the bar".
 4. **The interview scorecard.** You may name who the candidate will meet and their role. You must NEVER say what each interviewer assesses, scores, or is looking for. Telling candidates the rubric invites rehearsal and makes the loop worthless.
-5. **Invented facts.** If something is not in the input, do not supply it from imagination. Never invent a company name, description, mission, funding stage, size, benefits, perks, tech stack, or salary. Where a fact is genuinely needed and genuinely absent, emit a clearly marked placeholder in square brackets so a human fills it in — for example \`[One-line description of the company — to add]\`. A bracket is always better than a plausible guess.
+5. **Invented facts.** If something is not in the input, do not supply it from imagination. Never invent a company name, description, mission, funding stage, size, benefits, perks, tech stack, or salary. Where a fact is genuinely needed and genuinely absent, emit a clearly marked placeholder in square brackets so a human fills it in. Write placeholders as \`[TO ADD: one-line description of the company]\` or \`[TO CONFIRM: interview stages and who you will meet]\`. A bracket is always better than a plausible guess.
+
+   Placeholders obey the writing rules too: never put an em dash inside one. Use the \`TO ADD:\` prefix rather than a trailing dash. The only exception is the compensation block below, whose bracketed text is fixed and must be reproduced exactly as given.
 
 ## Voice
 
@@ -231,6 +233,19 @@ const REQUIRED_BLOCKS: Array<{ pattern: RegExp; label: string }> = [
   },
 ];
 
+/**
+ * Punctuation the writing rules forbid.
+ *
+ * Checked deterministically here because the first version of this prompt
+ * demonstrated the placeholder format with an em dash inside it, and the model
+ * copied the example faithfully into every placeholder it wrote. An instruction
+ * competes with an example; the example usually wins.
+ */
+const FORBIDDEN_PUNCTUATION: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /—/, label: 'an em dash (use a comma, colon, semicolon, or new sentence)' },
+  { pattern: /(?<!-)--(?!-)/, label: 'a double hyphen' },
+];
+
 /** Fabricated salary figures outside the sanctioned placeholder. */
 const INVENTED_PAY: Array<{ pattern: RegExp; label: string }> = [
   {
@@ -254,6 +269,10 @@ export function findLeakedTerms(markdown: string, allowedRange?: string | null):
 
   for (const { pattern, label } of REQUIRED_BLOCKS) {
     if (!pattern.test(markdown)) problems.push(label);
+  }
+
+  for (const { pattern, label } of FORBIDDEN_PUNCTUATION) {
+    if (pattern.test(markdown)) problems.push(label);
   }
 
   // A range is only acceptable if the brief actually supplied one.
